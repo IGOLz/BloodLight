@@ -1,0 +1,41 @@
+name: BloodLight
+options:
+  deploymentTarget:
+    macOS: "15.0"
+packages:
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: 2.10.1
+targets:
+  BloodLight:
+    type: application
+    platform: macOS
+    sources:
+      - App
+      - path: build/Icons.xcassets
+    dependencies:
+      - package: Sparkle
+      - framework: build/libBloodSearch.dylib
+        embed: true
+        codeSign: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.igol.BloodLight
+        MARKETING_VERSION: 0.1.0
+        CURRENT_PROJECT_VERSION: 1
+        SWIFT_VERSION: "6.0"
+        SWIFT_OBJC_BRIDGING_HEADER: build/BloodSearch.h
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: Info.plist
+        ENABLE_HARDENED_RUNTIME: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks"
+        LIBRARY_SEARCH_PATHS: "$(inherited) $(SRCROOT)/build"
+        CODE_SIGN_IDENTITY: "-"
+      configs:
+        Debug:
+          PRODUCT_NAME: BloodLight Dev
+          PRODUCT_BUNDLE_IDENTIFIER: dev.igol.BloodLight.Dev
+          ASSETCATALOG_COMPILER_APPICON_NAME: DevIcon
+    scheme:
+      gatherCoverageData: false

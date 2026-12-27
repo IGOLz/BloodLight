@@ -1,0 +1,14 @@
+cask "bloodlight" do
+  version "@VERSION@"
+  sha256 "@SHA256@"
+
+  url "https://github.com/IGOLz/BloodLight/releases/download/v#{version}/BloodLight-#{version}.dmg"
+  name "BloodLight"
+  desc "Keyboard launcher for apps, files, and folders"
+  homepage "https://github.com/IGOLz/BloodLight"
+
+  auto_updates true
+  depends_on macos: :sequoia
+
+  app "BloodLight.app"
+end

@@ -7,3 +7,8 @@
 *.o
 *.obj
 /bloodlight
+/build/
+*.xcodeproj/
+.release.env
+.DS_Store
+*.xcuserstate

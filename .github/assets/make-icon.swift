@@ -1,5 +1,6 @@
 #!/usr/bin/env swift
 // Usage: swift .github/assets/make-icon.swift .github/assets/icon.png
+import CoreText
 import CoreGraphics
 import ImageIO
 import UniformTypeIdentifiers
@@ -109,3 +110,42 @@ let dest = CGImageDestinationCreateWithURL(out as CFURL, UTType.png.identifier a
 CGImageDestinationAddImage(dest, render(1024), nil)
 precondition(CGImageDestinationFinalize(dest))
 print(out.path)
+
+// An optional output catalog gives the release and local app distinct icons.
+if CommandLine.arguments.count > 2 {
+    let catalog = URL(fileURLWithPath: CommandLine.arguments[2])
+    for name in ["AppIcon", "DevIcon"] {
+        let folder = catalog.appendingPathComponent("\(name).appiconset")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var images = [[String: String]]()
+        for size in [16, 32, 128, 256, 512] {
+            for scale in [1, 2] {
+                let px = size * scale
+                let file = "icon_\(size)@\(scale)x.png"
+                let target = folder.appendingPathComponent(file)
+                let ctx = bitmap(px)
+                ctx.draw(render(px), in: CGRect(x: 0, y: 0, width: px, height: px))
+                if name == "DevIcon" {
+                    let k = CGFloat(px) / 1024
+                    ctx.scaleBy(x: k, y: k)
+                    ctx.setFillColor(rgb(0x181818))
+                    ctx.addPath(continuousRect(CGRect(x: 295,y: 60,width: 434,height: 196),radius: 64))
+                    ctx.fillPath()
+                    let font = CTFontCreateWithName("HelveticaNeue-Bold" as CFString, 138, nil)
+                    let label = NSAttributedString(string: "DEV", attributes: [
+                        NSAttributedString.Key(kCTFontAttributeName as String): font,
+                        NSAttributedString.Key(kCTForegroundColorAttributeName as String): rgb(0xffffff)])
+                    ctx.textPosition = CGPoint(x: 369, y: 109)
+                    CTLineDraw(CTLineCreateWithAttributedString(label), ctx)
+                }
+                let png = CGImageDestinationCreateWithURL(target as CFURL, UTType.png.identifier as CFString, 1, nil)!
+                CGImageDestinationAddImage(png, ctx.makeImage()!, nil)
+                precondition(CGImageDestinationFinalize(png))
+                images.append(["size": "\(size)x\(size)", "idiom": "mac", "scale": "\(scale)x", "filename": file])
+            }
+        }
+        let info: [String: Any] = ["version": 1, "author": "BloodLight"]
+        try JSONSerialization.data(withJSONObject: ["images": images, "info": info])
+            .write(to: folder.appendingPathComponent("Contents.json"))
+    }
+}

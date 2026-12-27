@@ -1,0 +1,16 @@
+name: Bug report
+description: Report a search, shortcut, or display problem
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What happened?
+      description: Include the steps, what you expected, and the result. Replace private file names with examples.
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: BloodLight version
+  - type: input
+    attributes:
+      label: macOS version and processor

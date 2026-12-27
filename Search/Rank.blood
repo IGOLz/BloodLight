@@ -1,0 +1,137 @@
+namespace bloodlight
+
+// One UTF-8 pool per snapshot. Offsets include the end sentinel. A missing
+// bit rules out a name, collisions only cost a call to score().
+priv fn fingerprint(bytes: [u8]) -> u64 {
+    let mask: u64 = 0
+    for b in bytes {
+        mask = mask | (1 << (b.to_u64() & 63))
+    }
+    mask
+}
+
+@export("bl_prepare")
+pub fn prepare(names: [u8], offsets: [u32], mut masks: [u64]) -> u64 {
+    if offsets.len() != masks.len() + 1 { return 0 }
+    for i in 0..masks.len() {
+        let start = offsets[i].to_u64()
+        let end = offsets[i + 1].to_u64()
+        if start > end || end > names.len() { return 0 }
+        masks[i] = fingerprint(names[start..end])
+    }
+    masks.len()
+}
+
+priv fn separator(b: u8) -> bool {
+    b == 32 || b == 45 || b == 95 || b == 46 || b == 47
+}
+
+priv fn initials(q: [u8], name: [u8]) -> bool {
+    let j: u64 = 0
+    for i in 0..name.len() {
+        if i > 0 && !separator(name[i - 1]) { continue }
+        if name[i] == q[j] {
+            j = j + 1
+            if j == q.len() { return true }
+        }
+    }
+    false
+}
+
+priv fn match_tier(q: [u8], name: [u8], app: bool) -> u64 {
+    if q.is_empty() || q.len() > name.len() { return 0 }
+    let inside = false
+    for i in 0..(name.len() - q.len() + 1) {
+        if name[i] != q[0] { continue }
+        let matches = for j in 1..q.len() {
+            if q[j] != name[i + j] { break false }
+        } else { true }
+        if !matches { continue }
+        if i == 0 { return if name.len() == q.len() { 6 } else { 5 } }
+        if separator(name[i - 1]) { return 4 }
+        inside = true
+    }
+    if inside { return 3 }
+    if !app || q.len() < 2 { return 0 }
+    // Never match a subsequence of bytes across Unicode scalars.
+    for b in q { if b >= 128 { return 0 } }
+    if initials(q, name) { return 2 }
+    if q.len() < 3 { return 0 }
+    let j: u64 = 0
+    let first: u64 = 0
+    for i in 0..name.len() {
+        if name[i] != q[j] { continue }
+        if j == 0 {
+            if i > 0 && !separator(name[i - 1]) { continue }
+            first = i
+        }
+        j = j + 1
+        if j == q.len() {
+            if i + 1 - first <= 2 * q.len() + 1 { return 1 }
+            return 0
+        }
+    }
+    0
+}
+
+// Sort only the bounded output, never the input. Rank keys carry the
+// category, match tier, length preference and stable source row.
+priv fn insert(mut hits: [u64], used: u64, key: u64) -> u64 {
+    if used == hits.len() && key <= hits[used - 1] { return used }
+    let at = std.num.min(used, hits.len() - 1)
+    loop {
+        if at == 0 || hits[at - 1] >= key { break }
+        hits[at] = hits[at - 1]
+        at = at - 1
+    }
+    hits[at] = key
+    std.num.min(used + 1, hits.len())
+}
+
+@export("bl_rank")
+pub fn rank(query: [u8], names: [u8], offsets: [u32], kinds: [u8], masks: [u64], mut hits: [u64]) -> u64 {
+    let count = kinds.len()
+    if query.is_empty() || hits.is_empty() || offsets.len() != count + 1 || masks.len() != count { return 0 }
+    let needed = fingerprint(query)
+    let used: u64 = 0
+    for i in 0..count {
+        if (masks[i] & needed) != needed || kinds[i] > 2 { continue }
+        let start = offsets[i].to_u64()
+        let end = offsets[i + 1].to_u64()
+        if start > end || end > names.len() { return 0 }
+        let tier = match_tier(query, names[start..end], kinds[i] == 0)
+        if tier == 0 { continue }
+        let group = 3 - kinds[i].to_u64()
+        let length = 65535 - std.num.min(end - start, 65535)
+        let key = (group << 56) | (tier << 48) | (length << 32) | (4294967295 - i)
+        used = insert(mut hits, used, key)
+    }
+    used
+}
+
+// Merge the two bounded file result lists without rebuilding either index.
+// The high bit of the source row selects the live metadata list. Duplicate
+// flags come from URL equality, so two files with the same name both survive.
+@export("bl_merge")
+pub fn merge(warm: [u64], live: [u64], duplicates: [u8], mut rows: [u32]) -> u64 {
+    if duplicates.len() != live.len() { return 0 }
+    let a: u64 = 0
+    let b: u64 = 0
+    let n: u64 = 0
+    loop {
+        if n == rows.len() || (a == warm.len() && b == live.len()) { break }
+        if b < live.len() && duplicates[b] != 0 {
+            b = b + 1
+            continue
+        }
+        if b == live.len() || (a < warm.len() && (warm[a] >> 32) >= (live[b] >> 32)) {
+            rows[n] = (4294967295 - (warm[a] & 4294967295)).to_u32()
+            a = a + 1
+        } else {
+            rows[n] = (4294967295 - (live[b] & 4294967295)).to_u32() | 2147483648
+            b = b + 1
+        }
+        n = n + 1
+    }
+    n
+}

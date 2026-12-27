@@ -1,0 +1,66 @@
+namespace bloodlight
+
+test "exact, prefix, word, substring, initials and compact subsequence" {
+    assert match_tier("mail", "mail", true) == 6
+    assert match_tier("mail", "mailbox", true) == 5
+    assert match_tier("mail", "apple mail", true) == 4
+    assert match_tier("mail", "airmail", true) == 3
+    assert match_tier("vsc", "visual studio code", true) == 2
+    assert match_tier("vsc", "visual studio code", false) == 0
+    assert match_tier("sfr", "safari", true) == 1
+    assert match_tier("abc", "alpha beta cat", true) == 2
+    assert match_tier("sft", "superficial fiction", true) == 0
+    assert match_tier("sf", "safari", true) == 0
+}
+
+test "only contiguous Unicode, spaces and punctuation" {
+    assert match_tier("東京", "東京駅", true) == 5
+    assert match_tier("東京", "東新京", true) == 0
+    assert match_tier("🚀", "my 🚀", false) == 4
+    assert match_tier("a b", "a b", false) == 6
+    assert match_tier("*", "a*b", false) == 3
+    assert match_tier("", "text", true) == 0
+    assert match_tier("file", "", false) == 0
+}
+
+test "a fuzzy application beats an exact file, files beat folders" {
+    let offsets: [u32; 5] = [0, 3, 6, 12, 19]
+    let kinds: [u8; 4] = [2, 1, 0, 1]
+    let masks: [u64; 4] = [0, 0, 0, 0]
+    let hits: [u64; 4] = [0, 0, 0, 0]
+    assert prepare("sfrsfrsafarisfr.pdf", offsets, mut masks) == 4
+    assert rank("sfr", "sfrsfrsafarisfr.pdf", offsets, kinds, masks, mut hits) == 4
+    assert 4294967295 - (hits[0] & 4294967295) == 2
+    assert 4294967295 - (hits[1] & 4294967295) == 1
+    assert 4294967295 - (hits[2] & 4294967295) == 3
+    assert 4294967295 - (hits[3] & 4294967295) == 0
+}
+
+test "bounded ranking replaces the weakest, stable ties" {
+    let hits: [u64; 3] = [0, 0, 0]
+    let n: u64 = 0
+    let keys: [u64; 7] = [2, 5, 1, 7, 7, 3, 4]
+    for key in keys { n = insert(mut hits, n, key) }
+    assert n == 3
+    assert hits[0] == 7 && hits[1] == 7 && hits[2] == 5
+}
+
+test "invalid offsets and empty queries" {
+    let masks: [u64; 1] = [0]
+    let kinds: [u8; 1] = [0]
+    let hits: [u64; 1] = [0]
+    let offsets: [u32; 2] = [2, 1]
+    assert prepare("a", offsets, mut masks) == 0
+    assert rank("", "a", offsets, kinds, masks, mut hits) == 0
+}
+
+test "merge skips duplicate URLs, breaks ties locally and respects capacity" {
+    let a: [u64; 2] = [12884901887, 8589934590]
+    let b: [u64; 3] = [17179869183, 12884901886, 12884901885]
+    let dup: [u8; 3] = [0, 1, 0]
+    let rows: [u32; 3] = [0, 0, 0]
+    assert merge(a, b, dup, mut rows) == 3
+    assert rows[0] == 2147483648
+    assert rows[1] == 0
+    assert rows[2] == 2147483650
+}

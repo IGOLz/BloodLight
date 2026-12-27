@@ -1,0 +1,10 @@
+name: Feature request
+description: Suggest an improvement
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes:
+      label: What would you like to do with BloodLight?
+      description: Give an example of a search or action that would benefit.
+    validations:
+      required: true
