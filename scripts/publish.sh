@@ -21,13 +21,24 @@ FILES=("$OUT/$APP-$VERSION.dmg" "$OUT/$APP-$VERSION.zip" "$OUT/appcast.xml" "$OU
 for file in "${FILES[@]}"; do [[ -f "$file" ]] || { echo "Missing $file" >&2; exit 1; }; done
 grep -q "$TAG/$APP-$VERSION.zip" "$OUT/appcast.xml" || { echo "appcast.xml has no entry for $VERSION." >&2; exit 1; }
 
+SOURCE=$(git rev-parse HEAD)
+[[ -f "$OUT/source-commit" && "$(cat "$OUT/source-commit")" == "$SOURCE" && -z "$(git status --porcelain)" ]] || {
+  echo "Artifacts must be built from the current clean commit. Run scripts/release.sh." >&2
+  exit 1
+}
+[[ "$(gh api "repos/$REPO/commits/main" --jq .sha)" == "$SOURCE" ]] || {
+  echo "Push the release commit to main before publishing." >&2
+  exit 1
+}
+(cd "$OUT" && shasum -c SHA256SUMS.txt)
+
 NOTES=(--generate-notes)
 [[ -f "$OUT/release-notes.md" ]] && NOTES=(--notes-file "$OUT/release-notes.md")
 EXTRA=()
 [[ "${1:-}" == "--prerelease" ]] && EXTRA=(--prerelease)
 
 echo "→ Creating draft release $TAG"
-gh release create "$TAG" -R "$REPO" --draft --target "$(git rev-parse HEAD)" --title "BloodLight $VERSION" "${NOTES[@]}" "${EXTRA[@]}" "${FILES[@]}"
+gh release create "$TAG" -R "$REPO" --draft --target "$SOURCE" --title "BloodLight $VERSION" "${NOTES[@]}" "${EXTRA[@]}" "${FILES[@]}"
 echo "→ Publishing $TAG"
 gh release edit "$TAG" -R "$REPO" --draft=false
 echo "✓ https://github.com/$REPO/releases/tag/$TAG"

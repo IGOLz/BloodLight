@@ -98,7 +98,7 @@ final class Glass: NSView {
     }
     private func updateLayerColors() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            surface.layer?.backgroundColor = Style.paper.withAlphaComponent(0.89).cgColor
+            surface.layer?.backgroundColor = Style.paper.withAlphaComponent(0.72).cgColor
             layer?.borderColor = Style.ink.withAlphaComponent(0.14).cgColor
         }
         subviews.forEach { $0.needsDisplay = true }

@@ -81,7 +81,8 @@ struct SearchIndex: Sendable {
 
     static func applications() -> SearchIndex {
         let fm = FileManager.default
-        let directories = ["/Applications", "/System/Applications", fm.homeDirectoryForCurrentUser.path + "/Applications"]
+        let directories = ["/Applications", "/System/Applications", "/System/Library/CoreServices/Applications",
+                           fm.homeDirectoryForCurrentUser.path + "/Applications"]
         var results = [Item]()
         var seen = Set<String>()
         func collect(_ url: URL) {
@@ -102,58 +103,11 @@ struct SearchIndex: Sendable {
                 }
             }
         }
-        collect(URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app"))
+        // The system Safari link is hidden on recent versions of macOS.
+        for path in ["/System/Library/CoreServices/Finder.app", "/Applications/Safari.app"] where fm.fileExists(atPath: path) {
+            collect(URL(fileURLWithPath: path))
+        }
         return SearchIndex(results.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending })
-    }
-}
-
-// One bounded native query per settled input. Never touch the filesystem on
-// the UI thread, including when a volume is slow or its index is rebuilding.
-enum Files {
-    static func search(_ text: String, cancelled: () -> Bool) -> SearchIndex {
-        guard !cancelled(), !text.isEmpty, text.utf8.count <= 512,
-              !text.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
-        else { return SearchIndex([]) }
-        let literal = text.reduce(into: "") { value, char in
-            if "\\\"*?".contains(char) { value.append("\\") }
-            value.append(char)
-        }
-        let predicate = "kMDItemFSName == \"*\(literal)*\"cd && kMDItemContentType != 'com.apple.application-bundle'"
-        return gather(predicate, scope: [kMDQueryScopeComputer! as String], limit: 384, cancelled: cancelled)
-    }
-
-    static func warm() -> SearchIndex {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let folders = ["Downloads", "Desktop", "Documents", "Pictures", "Movies", "Music"]
-        return gather("kMDItemContentType == '*' && kMDItemContentType != 'com.apple.application-bundle'",
-                      scope: folders.map { home + "/" + $0 }, limit: 8192, cancelled: { false })
-    }
-
-    private static func gather(_ predicate: String, scope: [String], limit: Int,
-                               cancelled: () -> Bool) -> SearchIndex {
-        // Request type in bulk. Asking each MDItem for its type makes a
-        // separate round trip per file. The result already carries its path.
-        let attributes = [kMDItemContentType!] as CFArray
-        guard let query = MDQueryCreate(nil, predicate as CFString, attributes, nil) else { return SearchIndex([]) }
-        MDQuerySetSearchScope(query, scope as CFArray, 0)
-        MDQuerySetMaxCount(query, limit)
-        guard MDQueryExecute(query, CFOptionFlags(kMDQuerySynchronous.rawValue)) else { return SearchIndex([]) }
-        var found = [Item]()
-        let home = FileManager.default.homeDirectoryForCurrentUser.path + "/Library/"
-        for i in 0..<MDQueryGetResultCount(query) {
-            if cancelled() { return SearchIndex([]) }
-            guard let ptr = MDQueryGetResultAtIndex(query, i) else { continue }
-            let item = Unmanaged<MDItem>.fromOpaque(ptr).takeUnretainedValue()
-            guard let path = MDItemCopyAttribute(item, kMDItemPath) as? String,
-                  !path.hasPrefix("/System/"), !path.hasPrefix("/Library/"), !path.hasPrefix(home),
-                  !path.contains("/."), !path.contains(".app/"), !path.hasSuffix(".app") else { continue }
-            let type = MDQueryGetAttributeValueOfResultAtIndex(query, kMDItemContentType, i).map {
-                Unmanaged<CFString>.fromOpaque($0).takeUnretainedValue() as String
-            }
-            let folder = type == "public.folder"
-            found.append(Item(folder ? .folder : .file, URL(fileURLWithPath: path, isDirectory: folder)))
-        }
-        return SearchIndex(found)
     }
 }
 
@@ -166,12 +120,8 @@ final class Search {
     private var lastRefresh = Date.distantPast
     private var pending: Task<Void, Never>?
     private var term = ""
-    private let workers: OperationQueue = {
-        let queue = OperationQueue()
-        queue.maxConcurrentOperationCount = 2
-        queue.qualityOfService = .userInitiated
-        return queue
-    }()
+    private let files: any FileLookup
+    init(files: any FileLookup = Files()) { self.files = files }
     private var generation = 0
     var changed: (([Item], Bool) -> Void)?
 
@@ -194,7 +144,7 @@ final class Search {
     func update(_ input: String) {
         pending?.cancel()
         pending = nil
-        workers.cancelAllOperations()
+        files.cancel()
         generation += 1
         let token = generation
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -210,19 +160,14 @@ final class Search {
         pending = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(38)) } catch { return }
             guard let self, self.generation == token else { return }
-            let operation = BlockOperation()
-            operation.addExecutionBlock { [weak self, weak operation] in
-                guard let operation, !operation.isCancelled else { return }
-                let index = Files.search(text) { operation.isCancelled }
-                guard !operation.isCancelled else { return }
+            self.files.search(text) { [weak self] index, finished in
                 Task { @MainActor [weak self] in
                     guard let self, self.generation == token else { return }
-                    self.pending = nil
+                    if finished { self.pending = nil }
                     self.previous = index
-                    self.render(waiting: false)
+                    self.render(waiting: !finished)
                 }
             }
-            self.workers.addOperation(operation)
         }
     }
 

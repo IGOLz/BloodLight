@@ -44,6 +44,8 @@ final class Launcher: NSPanel, NSTextFieldDelegate {
         search.changed = { [weak self] items, waiting in self?.display(items, waiting: waiting) }
     }
 
+    func warmUp() { search.refresh() }
+
     func toggle() {
         if showing { dismiss() } else { present() }
     }
@@ -94,6 +96,7 @@ final class Launcher: NSPanel, NSTextFieldDelegate {
     private func display(_ items: [Item], waiting: Bool) {
         guard showing else { return }
         let empty = bar.field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let preserveScroll = scroll.contentView.bounds.minY > 0
         results.apply(items, waiting: waiting)
         let body = min(maxBody, results.frame.height)
         let height = Style.header + (empty ? 0 : body + Style.footer)
@@ -105,7 +108,7 @@ final class Launcher: NSPanel, NSTextFieldDelegate {
         scroll.frame = NSRect(x: 0, y: Style.header, width: Style.width, height: body)
         hints.frame = NSRect(x: 0, y: Style.header + body, width: Style.width, height: Style.footer)
         hints.status = items.isEmpty ? (waiting ? "Searching…" : "Try a different name") : ""
-        results.revealSelection()
+        if !preserveScroll { results.revealSelection() }
     }
 
     override func sendEvent(_ event: NSEvent) {
@@ -147,7 +150,10 @@ final class Launcher: NSPanel, NSTextFieldDelegate {
         } else {
             NSWorkspace.shared.open(item.url, configuration: .init()) { _, error in
                 if let error {
-                    DispatchQueue.main.async { NSApp.presentError(error) }
+                    DispatchQueue.main.async {
+                        NSApp.activate()
+                        NSApp.presentError(error)
+                    }
                 }
             }
         }
@@ -183,6 +189,7 @@ final class Launcher: NSPanel, NSTextFieldDelegate {
         enter("a")
         let top = results.current
         precondition(top != nil)
+        precondition((results.accessibilityChildren()?.count ?? 0) > 1)
         key(125)
         precondition(results.current != top)
         key(126)

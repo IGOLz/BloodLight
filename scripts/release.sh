@@ -23,6 +23,8 @@ if [[ -f .release.env ]]; then
 fi
 
 APP=BloodLight
+SOURCE=$(git rev-parse HEAD)
+[[ -z "$(git status --porcelain)" ]] || { echo "Commit changes before packaging." >&2; exit 1; }
 scripts/prepare.sh
 OUT=build/release
 ARCHIVE=build/$APP.xcarchive
@@ -126,5 +128,10 @@ spctl -a -vv -t exec "$OUT/$APP.app"
 spctl -a -vv -t open --context context:primary-signature "$OUT/$APP-$VERSION.dmg"
 
 (cd "$OUT" && shasum -a 256 "$APP-$VERSION.dmg" "$APP-$VERSION.zip" | tee SHA256SUMS.txt)
+[[ "$(git rev-parse HEAD)" == "$SOURCE" && -z "$(git status --porcelain)" ]] || {
+  echo "Source changed during packaging. Rebuild before publishing." >&2
+  exit 1
+}
+echo "$SOURCE" > "$OUT/source-commit"
 echo "✓ $OUT/$APP-$VERSION.dmg"
 echo "  Publish with: scripts/publish.sh"

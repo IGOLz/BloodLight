@@ -1,8 +1,18 @@
+import ServiceManagement
 import Sparkle
 import SwiftUI
 
 @MainActor @Observable
-final class Updates {
+final class Updates: NSObject, @MainActor SPUStandardUserDriverDelegate {
+    var reminder: ((Bool) -> Void)?
+    var supportsGentleScheduledUpdateReminders: Bool { true }
+    func standardUserDriverWillHandleShowingUpdate(_ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem,
+                                                   state: SPUUserUpdateState) {
+        if !state.userInitiated { reminder?(true) }
+    }
+    func standardUserDriverDidReceiveUserAttention(forUpdate update: SUAppcastItem) { reminder?(false) }
+    func standardUserDriverWillFinishUpdateSession() { reminder?(false) }
+
     #if DEBUG
     let dev = true
     #else
@@ -26,7 +36,7 @@ final class Updates {
 
     func start() {
         guard !dev else { return }
-        controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+        controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: self)
         refresh()
         Task {
             try? await Task.sleep(for: .seconds(3))
@@ -40,12 +50,28 @@ final class Updates {
         automatic = updater.automaticallyChecksForUpdates
         installs = updater.automaticallyDownloadsUpdates
     }
-    func check() { controller?.checkForUpdates(nil) }
+    func check() {
+        NSApp.activate()
+        controller?.checkForUpdates(nil)
+    }
 }
 
 struct Preferences: View {
     @Bindable var updates: Updates
     @Bindable var shortcut: Shortcut
+    @State private var loginStatus = SMAppService.mainApp.status
+    @State private var loginError: String?
+    @Environment(\.scenePhase) private var phase
+
+    private func setLogin(_ enabled: Bool) {
+        do {
+            if enabled { try SMAppService.mainApp.register() }
+            else { try SMAppService.mainApp.unregister() }
+            loginError = nil
+        } catch { loginError = error.localizedDescription }
+        loginStatus = SMAppService.mainApp.status
+    }
+
     var body: some View {
         TabView {
             Form {
@@ -53,9 +79,15 @@ struct Preferences: View {
                     ForEach(Shortcut.options.indices, id: \.self) { i in Text(Shortcut.options[i].0).tag(i) }
                 }
                 if !shortcut.active {
-                    Text("This shortcut is in use. Choose another or open BloodLight from the menu bar.")
+                    Text("Couldn’t register this shortcut. Choose another or use the menu bar.")
                         .foregroundStyle(.orange)
                 }
+                Toggle("Open at login", isOn: Binding(
+                    get: { loginStatus == .enabled || loginStatus == .requiresApproval }, set: setLogin))
+                if loginStatus == .requiresApproval {
+                    Button("Allow in Login Items…") { SMAppService.openSystemSettingsLoginItems() }
+                }
+                if let loginError { Text(loginError).foregroundStyle(.secondary) }
                 LabeledContent("Open selection", value: "Return")
                 LabeledContent("Show in Finder", value: "⌘ Return")
                 LabeledContent("Dismiss", value: "Esc")
@@ -76,7 +108,8 @@ struct Preferences: View {
         }
         .formStyle(.grouped)
         .padding(14)
-        .frame(width: 440, height: 278)
+        .frame(width: 440, height: 324)
         .onAppear { updates.refresh() }
+        .onChange(of: phase) { _, _ in loginStatus = SMAppService.mainApp.status }
     }
 }

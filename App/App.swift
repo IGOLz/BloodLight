@@ -21,7 +21,7 @@ final class Shortcut {
         reference = nil
         let modifiers = Self.options[Self.options.indices.contains(choice) ? choice : 0].1
         let id = EventHotKeyID(signature: 0x424C4954, id: 1)
-        active = RegisterEventHotKey(UInt32(kVK_Space), UInt32(modifiers), id, GetApplicationEventTarget(), 0, &reference) == noErr
+        active = RegisterEventHotKey(UInt32(kVK_Space), UInt32(modifiers), id, GetApplicationEventTarget(), OptionBits(kEventHotKeyExclusive), &reference) == noErr
     }
 }
 
@@ -71,7 +71,15 @@ final class App: NSObject, NSApplicationDelegate {
         }
         add("Open BloodLight", #selector(openSearch))
         add("Settings…", #selector(showSettings), ",")
-        if !updates.dev { add("Check for Updates…", #selector(check)) }
+        if !updates.dev {
+            add("Check for Updates…", #selector(check))
+            let updateItem = menu.items.last
+            updates.reminder = { [weak self, weak updateItem] available in
+                updateItem?.title = available ? "Update Available…" : "Check for Updates…"
+                self?.status.button?.title = available ? " •" : ""
+                self?.status.button?.toolTip = available ? "BloodLight update available" : "BloodLight"
+            }
+        }
         menu.addItem(.separator())
         add("Quit BloodLight", #selector(quit), "q")
         status.menu = menu
@@ -85,9 +93,12 @@ final class App: NSObject, NSApplicationDelegate {
             return noErr
         }, 1, &type, nil, nil)
         shortcut.register()
-        openSearch()
+        let login = NSAppleEventManager.shared().currentAppleEvent?
+            .paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
+        if login { launcher.warmUp() }
+        else if shortcut.active { openSearch() }
+        else { showSettings() }
         updates.start()
-        if !shortcut.active { showSettings() }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

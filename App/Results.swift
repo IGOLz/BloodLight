@@ -39,12 +39,27 @@ final class Icons {
     }
 }
 
+private final class AccessibleResult: NSAccessibilityElement {
+    private let frameForRow: @MainActor @Sendable () -> NSRect
+    private let press: @MainActor @Sendable () -> Bool
+
+    init(owner: Results, row: Int, url: URL) {
+        frameForRow = { [weak owner] in owner?.screenRect(row) ?? .zero }
+        press = { [weak owner] in owner?.activate(row, url: url) ?? false }
+        super.init()
+    }
+
+    override func accessibilityFrame() -> NSRect { MainActor.assumeIsolated(frameForRow) }
+    override func accessibilityPerformPress() -> Bool { MainActor.assumeIsolated(press) }
+}
+
 final class Results: FlippedView {
     private var origins: [CGFloat] = []
     private var headings: [Int: String] = [:]
     private var items: [Item] = []
     private var selected = 0
-    private var navigated = false
+    private var sameQuery = false
+    private var accessibleRows = [AccessibleResult]()
     private let icons = Icons()
     var waiting = false
     var choose: (() -> Void)?
@@ -60,16 +75,23 @@ final class Results: FlippedView {
     required init?(coder: NSCoder) { fatalError() }
 
     func resetSelection() {
-        navigated = false
+        sameQuery = false
         selected = 0
         scroll(.zero)
     }
 
     func apply(_ results: [Item], waiting: Bool) {
-        let keep = navigated ? current?.url : nil
+        let keep = sameQuery ? current : nil
+        sameQuery = true
         self.waiting = waiting
+        let itemsHadApps = items.first?.kind == .app
         items = results
-        selected = keep.flatMap { url in items.firstIndex { $0.url == url } } ?? 0
+        // Keep the target under the user's fingers on asynchronous refreshes.
+        // On cold launch an arriving app takes priority over provisional files.
+        selected = keep.flatMap { old in
+            if old.kind != .app && results.first?.kind == .app && !itemsHadApps { return nil }
+            return items.firstIndex { $0.url == old.url }
+        } ?? 0
         origins.removeAll(keepingCapacity: true)
         headings.removeAll(keepingCapacity: true)
         var y: CGFloat = 0
@@ -89,6 +111,15 @@ final class Results: FlippedView {
         }
         frame.size.height = items.isEmpty ? 68 : y + 9
         needsDisplay = true
+        accessibleRows = items.enumerated().map { index, item in
+            let row = AccessibleResult(owner: self, row: index, url: item.url)
+            row.setAccessibilityParent(self)
+            row.setAccessibilityRole(.button)
+            row.setAccessibilityLabel(item.kind == .app ? item.name : "\(item.name), \(item.parent)")
+            row.setAccessibilitySelected(index == selected)
+            return row
+        }
+        setAccessibilityChildren(accessibleRows)
         setAccessibilityValue(current?.name ?? (waiting ? "Searching" : "No results"))
     }
 
@@ -104,8 +135,9 @@ final class Results: FlippedView {
 
     func move(_ step: Int) {
         guard !items.isEmpty else { return }
+        accessibleRows[selected].setAccessibilitySelected(false)
         selected = (selected + items.count + step) % items.count
-        navigated = true
+        accessibleRows[selected].setAccessibilitySelected(true)
         revealSelection()
         needsDisplay = true
         setAccessibilityValue(items[selected].name)
@@ -116,6 +148,19 @@ final class Results: FlippedView {
                 .priority: NSAccessibilityPriorityLevel.high.rawValue
             ])
         }
+    }
+
+    fileprivate func screenRect(_ row: Int) -> NSRect {
+        guard let window, origins.indices.contains(row) else { return .zero }
+        let rect = NSRect(x: 0, y: origins[row], width: bounds.width, height: Style.row)
+        return window.convertToScreen(convert(rect, to: nil))
+    }
+
+    fileprivate func activate(_ row: Int, url: URL?) -> Bool {
+        guard items.indices.contains(row), items[row].url == url else { return false }
+        selected = row
+        choose?()
+        return true
     }
 
     override func mouseDown(with event: NSEvent) {

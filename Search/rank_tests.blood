@@ -8,6 +8,7 @@ test "exact, prefix, word, substring, initials and compact subsequence" {
     assert match_tier("vsc", "visual studio code", true) == 2
     assert match_tier("vsc", "visual studio code", false) == 0
     assert match_tier("sfr", "safari", true) == 1
+    assert match_tier("sfr", "screen safari", true) == 1
     assert match_tier("abc", "alpha beta cat", true) == 2
     assert match_tier("sft", "superficial fiction", true) == 0
     assert match_tier("sf", "safari", true) == 0

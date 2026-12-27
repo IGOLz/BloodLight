@@ -57,18 +57,14 @@ priv fn match_tier(q: [u8], name: [u8], app: bool) -> u64 {
     for b in q { if b >= 128 { return 0 } }
     if initials(q, name) { return 2 }
     if q.len() < 3 { return 0 }
-    let j: u64 = 0
-    let first: u64 = 0
-    for i in 0..name.len() {
-        if name[i] != q[j] { continue }
-        if j == 0 {
-            if i > 0 && !separator(name[i - 1]) { continue }
-            first = i
-        }
-        j = j + 1
-        if j == q.len() {
-            if i + 1 - first <= 2 * q.len() + 1 { return 1 }
-            return 0
+    for start in 0..(name.len() - q.len() + 1) {
+        if name[start] != q[0] || (start > 0 && !separator(name[start - 1])) { continue }
+        let j: u64 = 1
+        let end = std.num.min(start + 2 * q.len() + 1, name.len())
+        for i in (start + 1)..end {
+            if name[i] != q[j] { continue }
+            j = j + 1
+            if j == q.len() { return 1 }
         }
     }
     0

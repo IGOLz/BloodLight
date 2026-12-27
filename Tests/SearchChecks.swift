@@ -2,7 +2,43 @@ import Foundation
 
 @main
 struct SearchChecks {
-    static func main() {
+    final class DelayedFiles: FileLookup {
+        var requests: [Files.Callback] = []
+        func cancel() {}
+        func search(_ text: String, completion: @escaping Files.Callback) { requests.append(completion) }
+    }
+
+    @MainActor
+    static func checkCancellation() async throws {
+        let delay = DelayedFiles()
+        let search = Search(files: delay)
+        var shown = [Item]()
+        search.changed = { items, _ in shown = items }
+        func request(_ query: String) async throws -> Files.Callback {
+            search.update(query)
+            for _ in 0..<100 {
+                if let callback = delay.requests.popLast() { return callback }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            fatalError("Missing request")
+        }
+        let obsolete = try await request("re")
+        let current = try await request("report")
+        let expected = Item(.file, URL(fileURLWithPath: "/Demo/report-new.pdf"))
+        current(SearchIndex([expected]), true)
+        try await Task.sleep(for: .milliseconds(10))
+        precondition(shown == [expected])
+        obsolete(SearchIndex([Item(.file, URL(fileURLWithPath: "/Demo/report-old.pdf"))]), true)
+        try await Task.sleep(for: .milliseconds(10))
+        precondition(shown == [expected], "Stale response replaced the new one")
+        search.update("")
+        current(SearchIndex([expected]), true)
+        try await Task.sleep(for: .milliseconds(10))
+        precondition(shown.isEmpty)
+    }
+
+    static func main() async throws {
+        try await checkCancellation()
         let demo = SearchIndex([
             Item(.folder, URL(fileURLWithPath: "/Demo/cafe")),
             Item(.app, URL(fileURLWithPath: "/Demo/Café.app")),
@@ -24,20 +60,44 @@ struct SearchChecks {
         let live = SearchIndex.applications()
         print("Installed apps: \(live.items.count), build: \(start.duration(to: clock.now))")
         precondition(live.find("finder", limit: 1).first?.name == "Finder")
+        if FileManager.default.fileExists(atPath: "/Applications/Safari.app") {
+            for term in ["safari", "sfr"] {
+                precondition(live.find(term, limit: 12).contains { $0.url.lastPathComponent == "Safari.app" })
+            }
+        }
         benchmark(live)
         let synthetic = SearchIndex((0..<10000).map {
             Item(.app, URL(fileURLWithPath: "/Demo/\($0).app"),
                  name: ["Visual Studio", "Calculator", "Pages", "Safari", "Xcode"][$0 % 5] + " \($0)")
         })
         benchmark(synthetic)
-        if let text = CommandLine.arguments.dropFirst().first {
+        if CommandLine.arguments.count > 1 {
             let startWarm = clock.now
             let warm = Files.warm()
             print("Warm index: \(warm.items.count) files, \(startWarm.duration(to: clock.now))")
             if !warm.items.isEmpty { benchmark(warm, synthetic: false) }
-            let time = clock.now
-            let files = Files.search(text) { false }
-            print("Spotlight: \(files.items.count) candidates, \(files.find(text, limit: 24).count) hits, \(time.duration(to: clock.now))")
+            let service = Files()
+            for text in CommandLine.arguments.dropFirst() {
+                let time = clock.now
+                let stream = AsyncStream<SearchIndex> { continuation in
+                    service.search(text) { index, done in
+                        continuation.yield(index)
+                        if done { continuation.finish() }
+                    }
+                }
+                for await files in stream {
+                    let hits = files.find(text, limit: 24)
+                    let normalized = SearchIndex.normalize(text)
+                    precondition(hits.allSatisfy { SearchIndex.normalize($0.name).contains(normalized) })
+                    precondition(Set(hits.map(\.url)).count == hits.count)
+                    if text == "Rank.blood" && !files.items.isEmpty {
+                        precondition(hits.contains { $0.name == "Rank.blood" })
+                    }
+                    print("Spotlight: \(files.items.count) candidates, \(hits.count) hits, \(time.duration(to: clock.now))")
+                }
+            }
+            withExtendedLifetime(service) {}
+
         }
     }
 

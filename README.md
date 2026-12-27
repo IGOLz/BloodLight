@@ -34,7 +34,7 @@ brew uninstall --cask bloodlight
 ```
 
 > [!NOTE]
-> BloodLight leaves Spotlight’s shortcut alone. If another app uses ⌥ Space, choose a different shortcut in the pulse menu under **Settings → General**.
+> BloodLight leaves Spotlight’s shortcut alone. If another app uses ⌥ Space, choose a different shortcut in the pulse menu under **Settings → General**. Turn on **Open at login** there to have BloodLight ready after a restart.
 
 ## Features
 
@@ -53,10 +53,13 @@ Search ignores case and accents. Files and folders match by name.
 <details>
 <summary>What gets searched and when</summary>
 
-BloodLight scans the system and user Applications folders up to three levels deep, plus Finder.
-It checks for changes when you open the panel after 30 seconds. On launch it also asks the local Spotlight index for up to 8,192 entries in Desktop, Documents, Downloads, Pictures, Movies, and Music. That snapshot refreshes on reopen after five minutes.
+BloodLight checks the system and user Applications folders up to three levels deep, plus Safari, Finder and the CoreServices utilities. Reopening the panel refreshes the app list after 30 seconds.
 
-With at least two UTF-8 bytes of input, a separate Spotlight query looks across indexed local volumes after a 38 ms pause. It requests up to 384 candidates and filters hidden and system paths. The panel shows up to 12 apps and 24 files or folders. Very broad searches can miss a file. Type a longer part of its name to narrow the results. Files excluded from Spotlight are unavailable.
+At launch, BloodLight reads visible items at the top of your home folder and asks Spotlight for up to 8,192 entries in Desktop, Documents, Downloads, Pictures, Movies, Music and synced folders. Reopening the panel refreshes this snapshot after five minutes.
+
+With at least two UTF-8 bytes of input, BloodLight starts two Spotlight queries after a 38 ms pause. One looks for prefixes and one for substrings. Each takes up to 384 candidates from visible home directories, iCloud Drive, local cloud-provider folders, Shared and mounted local volumes. A new keystroke stops both queries.
+
+The panel lists up to 12 apps and 24 files or folders. If a broad search misses a file, type more of its name. Live results depend on Spotlight indexing and the files macOS lets the app see.
 
 [The Blood engine](Search/Rank.blood) checks a 64-bit character mask before scoring a name. It keeps a bounded list of matches and merges results from both file indexes. [The macOS host](App) uses Swift 6, AppKit and SwiftUI for keyboard input, system queries, windows, settings and updates.
 
@@ -72,7 +75,7 @@ With at least two UTF-8 bytes of input, a separate Spotlight query looks across 
 ## Privacy
 
 Queries and file names stay on your Mac. Search indexes live in memory. BloodLight keeps no search history and includes no analytics.
-[Sparkle](https://sparkle-project.org/) contacts GitHub at launch and daily to check for releases. You can turn this off in **Settings → Updates**. Automatic installation is off by default.
+[Sparkle](https://sparkle-project.org/) contacts GitHub at launch and daily to check for releases. You can turn this off in **Settings → Updates**. A dot beside the menu bar icon signals an available update. Automatic installation is off by default.
 
 ## Build from source
 
@@ -93,6 +96,7 @@ The script compiles both Blood library slices, generates the Xcode project and o
 ```sh
 blood lint
 scripts/bench.sh report
+python3 Tests/RankingChecks.py
 scripts/dev-app.sh --smoke
 scripts/dev-app.sh --capture
 node --test Tests/ReleaseIssuesChecks.cjs
