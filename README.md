@@ -25,7 +25,7 @@ Type `ma` and Mail and Maps come first, even if you have thousands of matching d
 Download the DMG from the [latest release](https://github.com/IGOLz/BloodLight/releases/latest), drag BloodLight to Applications, then open it.
 The universal app runs on Apple silicon and Intel Macs with macOS 15 or later. macOS 26 and later use Liquid Glass behind the panel. Earlier versions use a blurred system material.
 
-You can also install from the [Homebrew tap](https://github.com/IGOLz/homebrew-tap).
+You can also install from the [Homebrew tap](https://github.com/IGOLz/homebrew-tap). If Homebrew asks you to trust the [cask](https://github.com/IGOLz/homebrew-tap/blob/main/Casks/bloodlight.rb), review it and run `brew trust --cask igolz/tap/bloodlight` before installing.
 
 ```sh
 brew install --cask igolz/tap/bloodlight
